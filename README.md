@@ -1,123 +1,124 @@
-# ConsolePortLK
+![ConsolePortLK Enhanced: Controller Support and Improved Bars and Cooldowns for WotLK 3.3.5a](assets/banner.png)
 
-This AddOn is the backported version of [ConsolePort](https://github.com/seblindfors/ConsolePort) 1.9.17 for World of Warcraft - Wrath of the Lich King legacy client (3.3.5a).<br /><br />
+# ConsolePortLK Enhanced 1.0.8 + stance / modifier paging performance patch
 
-Beware that the World of Warcraft 3.3.5a client is old and it's no longer supported, this project has been created only for learning purposes (Lua programming).<br/><br/>
+**This is a patched build of [SuttonX's ConsolePortLK-Enhanced](https://github.com/SuttonX/ConsolePortLK-Enhanced) v1.0.8** (also listed on [warperia.com](https://warperia.com/addon-wotlk/consoleportlk-enhanced/)). It is *not* an official Enhanced release and is not maintained by SuttonX.
 
-## Differences between ConsolePortLK vs ConsolePort 1.9.17
+It exists for one reason: **on a Steam Deck, Enhanced 1.0.8 produced a visible frame drop every time the player changed stance/form and every time a modifier key (Shift/Ctrl) that pages the controller bar was pressed.** This build removes the redundant work that caused those hitches, and adds a few options for how the bar pages by stance/form. Everything else is Enhanced 1.0.8, unchanged.
 
-1. ConsolePortLK is a port to work on a World of Warcraft Lua API older than it supports (WoW 3.3.5a 12340).
-2. Implemented workarounds for missing WoW API functions needed for this addon to work.
+| | |
+| --- | --- |
+| Base | SuttonX/ConsolePortLK-Enhanced `master` at `b28decb` (release 1.0.8) |
+| Patch | Branch `perf/stance-modifier-paging`, commit `4fec7e2` (one commit on top of 1.0.8) |
+| Addon version in the `.toc` files | 1.0.8 — left as is so Enhanced's saved-settings migrations treat this build as 1.0.8 |
+| Install archive | `ConsolePortLK-Enhanced-1.0.8-stance-paging-perf.zip` (the eight addon folders + this file + license at the root) |
 
-The original project is here: https://github.com/seblindfors/ConsolePort
+## Where the rest of the documentation lives
 
-This project is not affiliated in anyway with the original project, please do not ask the author of ConsolePort about issues regarding this version.
+General addon documentation — controller mapper setup (WoWPadX, Steam Input, AntiMicroX…), the feature list of Enhanced, the clean-install procedure for switching from the original ConsolePortLK, copying settings between characters, slash commands and platform notes — is in the **[Enhanced README](https://github.com/SuttonX/ConsolePortLK-Enhanced#readme)**. This file only covers what is different in this build.
 
-<br />
+## Installation
 
-<h2>What is ConsolePorLK?</h2>
-ConsolePortLK is an interface add-on for World of Warcraft that will give you a handful of nifty features
-in order to let you play the game on a controller - without inconvenience.
-<br/><br/>
+**If you already run Enhanced 1.0.8** (an update, SavedVariables are kept):
 
-Consisting of several modules, ConsolePortLK is a fully-fledged solution to handling all the quirks in a game where gamepad support was not intended,
-including interface navigation, custom-tailored UI elements to assist in gameplay. You will need a controller mapping software to use this AddOn.
-the original project used a app called WoWmapper which already did the mapping automatically, I completely rewrote it and launched **[WoWpadX](https://github.com/leoaviana/WoWpadX)**. A SDL3 based keyboard mapping software made to have a better integration with the Wrath of the Lich King (3.3.5a) and controller compatibility, however it's not mandatory to have it, you can use any controller mapping software.
+1. Fully close WoW.
+2. Extract the zip and copy the eight `ConsolePort*` folders into `World of Warcraft/Interface/AddOns/`, overwriting the existing ones.
+3. Leave `WTF/` alone — bindings, calibration and layouts are preserved.
+4. Start WoW. Restart the client rather than only `/reload`-ing.
 
-## Screenshots:
+**If you are coming from the original leoaviana ConsolePortLK**, follow Enhanced's [clean-install steps](https://github.com/SuttonX/ConsolePortLK-Enhanced#required-clean-install-when-first-switching-to-enhanced) first — this build has the same requirements as Enhanced because it *is* Enhanced.
 
-<a href="https://user-images.githubusercontent.com/54692677/138369605-3ba273e8-598c-4549-9826-a4edc5411a3e.png">
-<img src="https://user-images.githubusercontent.com/54692677/138370327-3c0b24b0-9ea5-4d90-bcf4-eb4638217f00.png" align="right" width="48.5%">
-</a>
-<a href="https://user-images.githubusercontent.com/54692677/138370446-ceae8a27-5276-4888-94b4-b747a8e1ed40.png">
-<img src="https://user-images.githubusercontent.com/54692677/138370452-ddfb95dc-aa13-419d-bf03-4e2502a8a3bb.png" width="48.5%">
-</a>
+**Reverting:** reinstall the official [Enhanced 1.0.8 release](https://github.com/SuttonX/ConsolePortLK-Enhanced/releases/tag/v1.0.8). The stance paging options introduced here simply disappear; nothing in your SavedVariables needs cleaning up.
 
-<a href="https://user-images.githubusercontent.com/54692677/138370582-5f14f0e2-9bd7-4980-ac3b-4155e30b70df.png">
-<img src="https://user-images.githubusercontent.com/54692677/138370592-054fe76a-4b55-4da0-996a-8bb68118f692.png" align="right" width="48.5%">
-</a>
-<a href="https://user-images.githubusercontent.com/54692677/138370708-f074085d-9396-4c3c-8bb4-3a731ea261b9.png">
-<img src="https://user-images.githubusercontent.com/54692677/138370714-fe06daba-ca0e-49af-97f9-e8e5e2ffd5ca.png" width="48.5%">
-</a>
+## What was causing the frame drops
 
-<a href="https://user-images.githubusercontent.com/54692677/138371330-0a63a2ca-05e6-4707-b96a-c73c841f5955.png">
-<img src="https://user-images.githubusercontent.com/54692677/138371293-e03b7df5-b74e-4dba-abd2-0aa0eea5a2d6.png" align="right" width="48.5%">
-</a>
-<a href="https://user-images.githubusercontent.com/54692677/138371431-185684b8-f1f4-4d22-af17-47716daa1703.png">
-<img src="https://user-images.githubusercontent.com/54692677/138371373-c0a53844-710b-4fbe-90bc-261b5b7cd016.png" width="48.5%">
-</a>
+The controller bar's buttons are secure frames whose page and modifier state is driven by the client. On a stance/form change the client fires three events in the same frame (`UPDATE_SHAPESHIFT_FORM`, `ACTIONBAR_PAGE_CHANGED`, `UPDATE_BONUS_ACTIONBAR`) *and* runs three secure state drivers on the bar (`page`, `override`, `override_hidden`). Enhanced 1.0.8 — like the original ConsolePortLK it is based on — treats each of those as a separate reason to redo everything:
 
+- a **full rebinding pass** (`UpdateAllBindings`) over every wrapper and button on every `UPDATE_BONUS_ACTIONBAR`, although the bindings do not depend on the bonus bar at all;
+- a **page push to every button from each of the three drivers**, each followed by two full cooldown passes over the button registry;
+- **three immediate full `Update` passes** over every button (one per event), plus a fourth, delayed pass that was meant to run but never did (its timer variable was declared *after* the event handler that set it, so the handler wrote a global nobody read);
+- on the modifier side, each **Shift/Ctrl press** re-evaluated every button about six times (`ButtonContentsChanged` ran `UpdateAction` for every attribute write), re-set 16 cooldown-slice textures per re-evaluation, rewrote frame strata/level/alpha on every square modifier button, and rescaled every Triple-layout cluster even when the target scale had not changed.
 
-## Installation:
+None of that is wrong, it is just far more work than the state change needs, and on a Steam Deck the accumulated cost is long enough to drop frames. On a desktop it mostly goes unnoticed, which is why it has survived in the upstream code.
 
-1. Download **[Latest Version](https://github.com/leoaviana/ConsolePortLK/releases/latest)**
-2. Unpack the Zip file
-3. Copy (or drag and drop) all of the extracted folders (ConsolePort, ConsolePortBar, etc.) into your Wow-Directory\Interface\AddOns
-4. Download **[WoWpadX](https://github.com/leoaviana/WoWpadX)**
-5. Start WoWpadX and connect your controller.
-5. Restart WoW
+## What this build changes, and why
 
-## Commands:
+### Stance / form changes
 
-    /cp               Show all addon commands in the chatbox
-    /cp actionbar     Modify controller actionbar
-    /cp config        Open the configuration panel
-    /cp cvar          (Advanced) list of console variables
-    /cp help          Help & Tutorials
-    /cp recalibrate   Recalibrate your controller
-    /cp resetall      Full addon reset (irreversible)
-    /cp type          Change controller type
+| Change | What it does | Benefit |
+| --- | --- | --- |
+| `Bar:UPDATE_BONUS_ACTIONBAR` no longer runs `WrapperLib:UpdateAllBindings()` | Replaced by a single, deduplicated page refresh (`UpdateActionBar`) as a safety net for clients where the state drivers do not fire. Bindings are not affected by the bonus bar, and the drivers already push the new page. | Removes the largest single cost of a stance change: a full rebind of every button (three secure snippet runs plus several attribute writes per button). |
+| One page push per real page change (`lastPushedPage` in the secure environment) | `UpdateActionBar` resolves the page once and returns early if it equals the page already pushed. `_onstate-page` re-asserts a held Shift/Ctrl layer and refreshes cooldowns only when the page actually changed. | The three drivers that fire together now cause one push instead of three, and one cooldown reconcile instead of two per driver. |
+| One deferred button refresh instead of three immediate passes | On `UPDATE_SHAPESHIFT_FORM` / `ACTIONBAR_PAGE_CHANGED` / `UPDATE_BONUS_ACTIONBAR` the button registry arms a single 0.05 s timer (the variable is now declared before the handler, so the timer really works). `PLAYER_ENTERING_WORLD` keeps its immediate pass and 0.5 s priming pass. | Three full `Update` passes over every button in the same frame become one, after the page has settled. The bar contents update about three frames after the switch instead of in the same frame — this is the one visible timing difference of the build. |
+| `ButtonContentsChanged` filter | Attribute-change notifications (which arrive with the attribute name, not a state) are ignored; hidden modifier states are cached as before (Enhanced's druid-form fix depends on this); the button redraws only when the state it is being told about is the state it is in. | Each button re-evaluates its action once per state change instead of roughly six times. |
+| `UpdateCooldown` frame writes guarded | `SetFrameStrata` / `SetFrameLevel` / `SetAlpha` are called only when the current value differs. | Strata and level changes re-sort the client's display list; on a bar full of square modifier buttons that was happening on every cooldown refresh. |
 
-## FAQ:
+### Modifier (Shift / Ctrl) presses
 
-### I would like to report a bug. What i need to do?
-Make sure you're using the latest version of [ConsolePort](https://github.com/leoaviana/ConsolePortLK/releases/latest)
-<br />
-Describe your issue in as much detail as possible.
-<br />
-If your issue is graphical, please take some screenshots to illustrate it.
-<br />
-What were you doing when the problem occurred?
-<br />
-Explain how people can reproduce the issue.
-<br />
-<br />
-### Can you port this to 2.4.3 or older?
-ConsolePort relies mostly on [RestrictedEnvironment](https://wowwiki-archive.fandom.com/wiki/RestrictedEnvironment) functions and [SecureHandlers](https://wowwiki-archive.fandom.com/wiki/SecureHandlers), most of those we're implemented into the game client after patch 3.0, so <b>no.</b> I'm not saying that it is completely impossible to port because I don't know but as far I know there is no alternatives to RestrictedEnvironment on older clients, it seems like that there is an alternative to SecureHandlers implemented in patch 2.0 but the documentation about it is scarce and I do not have any interest in porting it to older versions.
-<br />
-<br />
-### The AddOn does not work on X client. Why?
-ConsolePortLK has only been made taking in consideration default WoW API for 3.3.5a, if you are trying to use this AddOn in a heavily modded client it may work, but you can't be surprised if it doesn't since it relies heavily on sensitive secure APIs, changes in these might break everything.<br/><br/>
+| Change | What it does | Benefit |
+| --- | --- | --- |
+| `Bar:RefreshModifierCooldowns(afterPageChange)` | Always does the immediate cooldown pass (satellites on inactive modifier bars must appear/disappear at once). The delayed 0.05 s reconcile — needed because WotLK can publish the new page identity one frame late — now runs only after a real page change, and at most one can be pending. | Halves the cooldown passes per modifier press; two full passes per key press were a visible hitch on the Steam Deck. |
+| `UpdateTripleScale` only rescales on change | The secure snippet compares the target scale with the frame's current scale before calling `SetScale`. | `SetScale` walks the whole frame hierarchy; previously every Triple cluster was rescaled on every modifier press. |
+| `SliceMask` caches textures and alpha | `UpdateTexture` skips its 16 `SetTexture` calls when the icon has not changed; the per-frame cooldown swipe only writes a slice's alpha when it differs by more than 0.4 %; the slice colour/blend mode is set once per cooldown instead of 16 times. | Identical visual output with far fewer texture writes (the snippet test measures 87 `SetAlpha` calls over a 60-frame cooldown where the old loop made 960). |
 
-If somehow it doesn't work for you in a customized client, don't expect fast changes in this AddOn just to support it unless someone with enough interest send pull requests fixing these issues when they happen, because customized clients can be a moving target and may get new modifications that break old stuff.
+### Bug fix
 
-### WoWpadX is not recognizing WoW as a running process: 
-Due to how non-steam games are added, or how Proton compatibility works, it may be difficult to get WoWPadX working as intended on Steam/Steam deck/SteamOS. If this is the case, try each option until one works for you.
+- `ConsolePortBar/Custom/Blizzard.lua` listened for `UPDATE_SHAPESHIFT_FORMS`, an event the 3.3.5a client never fires (the real name is `UPDATE_SHAPESHIFT_FORM`). The native class/stance bar above the controller bars now repositions on form changes as intended.
 
-Before you try the follow, make sure WoWpadX and the WoW.exe are on the same Proton compatability setting (or Wine Prefix). You may have to try different settings until both work on the same Proton/Wine prefix setting.
+## New: stance / form paging options
 
-#### 1) WoWPadX Launch Options Command Line
+The controller action bar normally pages by the stance/form bar the client reports (stances, forms, stealth, shadowform, vehicles): bonus bars 1-5 are shown as pages 7-11. This can now be changed per character in the action bar settings (`/cp actionbar`, or `/cp config` → **Action Bar**) under *Stance / form paging*:
 
-With WoWpadX as non steam game, go to properties of the game and find the `Launch Options` dialog, and put the command line argument -l and specify the path of the wow executable, it should launch the executable in the same prefix and recognize it immediately.
+| Option | Behaviour |
+| ------ | --------- |
+| **Automatic** | Default, identical to Enhanced 1.0.8. The bar shows the stance/form bar while you are in one. |
+| **Never page** | The bar keeps showing the current action bar page in every stance/form. Vehicles still page. |
+| **Custom** | A macro condition driver of your own decides the page. Each condition value is the page (1-11), the trailing value is the default. |
 
-Example Usage: `WoWpadX.exe -l "/Path/To/WoW.exe"`. If this option does not work, try the next.
+Custom driver examples (`[bonusbar:N]` is the stance/form bar the client reports, `[stance:N]`/`[form:N]` the stance number):
 
-#### 2) WoW.exe Launch Options
+    [stance:1] 1; [stance:2] 2; [stance:3] 3; 1          Warrior: Battle/Defensive/Berserker show pages 1/2/3
+    [bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; 1    Same as Automatic for the first three forms
+    [bonusbar:1] 7; [bar:2] 2; 1                         Show the stance bar in form 1, otherwise the selected page
 
-Go to the properties of your added non steam game for the WoW executable. In the `Launch Options`, add this:
+Drivers are validated when you press Enter (known conditions, whole page numbers 1-11, a trailing default). Invalid input is shown in red and ignored; the bar falls back to Automatic. Switching to **Custom** without a valid driver seeds the box with the automatic mapping (`[bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; [bonusbar:5] 11; 1`) so the bar never silently degrades. The setting is stored per character in `ConsolePortBarSetup` (`stancePaging`, `stanceDriver`) and takes effect immediately — no reload needed.
 
-`PROTON_REMOTE_DEBUG_CMD="/Absolute Path/To Your WoWPadX Executable/here" %command%`
+## Behaviour differences to be aware of
 
-Exampel Usage: `PROTON_REMOTE_DEBUG_CMD="/home/deck/Games/WoW/3.3.5a/WoW.exe" %command%`
+- After a stance/form change the button contents (icons, cooldown text, swipes, satellites) settle about **0.05 s (three frames)** later than before, because the full refresh is now deferred until the page has settled. The page number label follows at the same time.
+- A plain Shift/Ctrl press no longer schedules the delayed cooldown reconcile; only page changes do. If a satellite ever shows a wrong cooldown right after a modifier press, pass `true` instead of `false` in `control:CallMethod('RefreshModifierCooldowns', false)` inside `_onstate-modifier` (`ConsolePortBar/Core/Bar.lua`) to restore the delayed pass there too.
+- Changing the paging mode while in combat is deferred until combat ends (state drivers are protected).
 
-#### 3) Steam Game Controller Layout
+## Verification status
 
-If non of the above options work, this is the last resort.
+Checked outside the game client (there is no WoW client in the build environment):
 
-- Name your WoW game `World of Warcraft: WotLK` in Steam.
-- Go to Controller Layout: In Template, Community or Search and look for the template: `Gamepad leoaviana ConsolePortLK` by Prrg.
+- all 126 Lua files compile under Lua 5.1;
+- the fork's own `tests/audit-compat.py` passes;
+- snippet tests for the reworked secure code paths (`UpdateActionBar`, `_onstate-page`, the override drivers, `_onstate-modifier`, `UpdateTripleScale`, `ButtonContentsChanged`) pass in a simulated restricted environment, including the auto/off/custom modes, held-modifier re-assertion, vehicle bars and manual pushes;
+- the SliceMask rewrite produces identical slice output with far fewer API calls;
+- the driver validator accepts the examples above and rejects unknown conditions, non-integer and out-of-range pages, and malformed syntax.
 
-If the layout is not showing up, make sure to select `Show All Layouts`. and look for it again.
+**Not yet verified in game.** Things worth watching when you test: icons, cooldown text/swipes and satellites after stance dancing, stealth and druid form changes; satellites appearing/disappearing on Shift/Ctrl press and release without a hitch; Triple-layout wing scaling on modifier press; the three paging modes and a custom driver.
 
-Apply the layout.
+## Reporting issues
 
+Please do not report problems with this build to SuttonX unless you can reproduce them on stock Enhanced 1.0.8. Include the character class, stance/form involved, controller layout, whether the issue happens on the official 1.0.8 release as well, and any Lua error text.
+
+## Files changed relative to Enhanced 1.0.8
+
+| File | Change |
+| --- | --- |
+| `ConsolePortBar/Core/Bar.lua` | Deduplicated page push, `UpdateActionBar` with paging modes, `_onstate-page` reconcile on real change only, `RefreshModifierCooldowns(afterPageChange)`, `UpdateTripleScale` scale guard, `UPDATE_BONUS_ACTIONBAR` without full rebind, `ApplyStancePaging` / `PushActionPage` |
+| `ConsolePortBar/Libs/ActionButton.lua` | `ButtonContentsChanged` filter and hidden-state caching, single deferred page refresh timer (now declared before use), guarded frame strata/level/alpha writes in `UpdateCooldown` |
+| `ConsolePortBar/Core/SliceMask.lua` | Cached slice alpha, one-time slice colour setup, `UpdateTexture` texture cache |
+| `ConsolePortBar/Core/Config.lua` | *Stance / form paging* settings module in the action bar panel |
+| `ConsolePort/Config/Lookup.lua` | Paging mode resolution, custom driver validation, page resolution for auto/off/custom |
+| `ConsolePort/Locale/enUS.lua` | Strings for the paging options (English only) |
+| `ConsolePortBar/Custom/Blizzard.lua` | `UPDATE_SHAPESHIFT_FORMS` → `UPDATE_SHAPESHIFT_FORM` |
+
+## Credits and license
+
+Upstream chain: [Sebastian Lindfors' ConsolePort](https://github.com/seblindfors/ConsolePort) → [leoaviana's ConsolePortLK](https://github.com/leoaviana/ConsolePortLK) (WotLK backport, WoWPadX) → [SuttonX's ConsolePortLK-Enhanced](https://github.com/SuttonX/ConsolePortLK-Enhanced) → this patch. The performance patch and paging options were prepared for a Steam Deck setup and are shared as-is.
+
+Distributed under the existing [Artistic License 2.0](LICENSE.md). Not affiliated with Blizzard or the ConsolePort projects.

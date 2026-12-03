@@ -619,6 +619,112 @@ function WindowMixin:Cancel()
 	end
 end
 
+------------------------------------------------------------
+-- Stance / form paging settings
+-- The action bar normally pages by the bonus bar the client reports
+-- (stances, forms, stealth, vehicles). Here the user can keep the current
+-- page in every stance, or supply a macro condition driver of their own.
+------------------------------------------------------------
+local STANCE_MODES = { 'auto', 'off', 'custom' }
+local STANCE_DEFAULT_DRIVER = '[bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; [bonusbar:5] 11; 1'
+
+local function CreateStancePagingModule(layout)
+	local L = ab.data.ACTIONBAR
+	local buttons = {}
+	local driverBox -- created below, referenced by refresh()
+
+	layout:CreateHeader({val = L.CFG_STANCE_HEADER, x = 0, data = 'Text', type = 'FontString', setup = {nil, 'ARTWORK', 'FriendsFont_Large'}})
+
+	local function refresh()
+		local setting = ab.cfg.stancePaging
+		local mode = (setting == 'off' or setting == 'custom') and setting or 'auto'
+		for _, button in ipairs(buttons) do
+			if button.mode == mode then button.SelectedTexture:Show() else button.SelectedTexture:Hide() end
+		end
+		driverBox:SetText(ab.cfg.stanceDriver or '')
+		local valid, reason = ConsolePort:ValidateStanceDriver(ab.cfg.stanceDriver)
+		if mode == 'custom' and not valid then
+			driverBox:SetTextColor(1, 0.35, 0.35)
+			driverBox.tooltip = L.CFG_STANCE_INVALID:format(reason or '?') .. '\n\n' .. L.CFG_STANCE_DRIVER_TOOLTIP
+		else
+			driverBox:SetTextColor(1, 1, 1)
+			driverBox.tooltip = L.CFG_STANCE_DRIVER_TOOLTIP
+		end
+	end
+
+	local function apply(mode)
+		ab.cfg.stancePaging = mode
+		if mode == 'custom' and not ConsolePort:ValidateStanceDriver(ab.cfg.stanceDriver) then
+			-- start from the automatic mapping so custom mode never silently degrades
+			ab.cfg.stanceDriver = STANCE_DEFAULT_DRIVER
+		end
+		refresh()
+		Bar:ApplyStancePaging()
+	end
+
+	-- mode selector
+	local modeRow = CreateFrame('Frame', '$parentStanceModes', layout.Child)
+	modeRow:SetSize(530, 36)
+	for i, mode in ipairs(STANCE_MODES) do
+		local button = db.Atlas.GetFutureButton('$parentStance'..mode, modeRow, nil, nil, 160, 30, true)
+		button.Label:SetText(L['CFG_STANCE_'..mode:upper()])
+		button:SetPoint('LEFT', buttons[i - 1] or modeRow, buttons[i - 1] and 'RIGHT' or 'LEFT', buttons[i - 1] and 8 or 16, 0)
+		button.mode = mode
+		button.tooltip = L['CFG_STANCE_'..mode:upper()..'_TOOLTIP']
+		button:SetScript('OnClick', function(self) apply(self.mode) end)
+		db.table.mixin(button, Generic)
+		buttons[i] = button
+	end
+	layout:AddButton(modeRow)
+
+	-- custom driver
+	local driverRow = CreateFrame('Frame', '$parentStanceDriverRow', layout.Child)
+	driverRow:SetSize(530, 36)
+	local driverLabel = driverRow:CreateFontString(nil, 'ARTWORK', 'FocusFontSmall')
+	driverLabel:SetPoint('LEFT', driverRow, 'LEFT', 16, 0)
+	driverLabel:SetText(L.CFG_STANCE_DRIVER)
+
+	driverBox = CPAPI.CreateFrame('EditBox', '$parentStanceDriver', driverRow)
+	driverBox:SetAutoFocus(false)
+	driverBox:SetFont(CombatLogFont:GetFont())
+	driverBox:SetBackdrop(db.Atlas.Backdrops.FullSmall)
+	driverBox:SetJustifyH('LEFT')
+	driverBox:SetMaxLetters(512)
+	driverBox:SetSize(370, 24)
+	driverBox:SetPoint('LEFT', driverLabel, 'RIGHT', 8, 0)
+	driverBox:SetScript('OnEnterPressed', function(self)
+		local text = self:GetText()
+		local valid = ConsolePort:ValidateStanceDriver(text)
+		-- store the normalized driver, or keep what was typed so it can be corrected
+		ab.cfg.stanceDriver = valid or (text:gsub('%s', '') ~= '' and text or nil)
+		refresh()
+		Bar:ApplyStancePaging()
+		self:ClearFocus()
+	end)
+	driverBox:SetScript('OnEscapePressed', function(self)
+		refresh()
+		self:ClearFocus()
+	end)
+	db.table.mixin(driverBox, Generic)
+	layout:AddButton(driverRow)
+
+	-- tooltip for the selector buttons and the driver box
+	local function OnEnter(self)
+		if self.tooltip then
+			GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
+			GameTooltip:SetText(self.tooltip, nil, nil, nil, nil, true)
+			GameTooltip:Show()
+		end
+	end
+	for _, button in ipairs(buttons) do
+		button:SetScript('OnEnter', OnEnter)
+	end
+	driverBox:SetScript('OnEnter', OnEnter)
+
+	layout:HookScript('OnShow', refresh)
+	refresh()
+end
+
 function WindowMixin:CreateLayoutModule()
 	local layout = db.Atlas.GetScrollFrame('$parentLayout', self, {
 		childKey = 'List',
@@ -724,6 +830,8 @@ function WindowMixin:CreateLayoutModule()
 		layout:AddButton(frame)
 	end 
 
+
+	CreateStancePagingModule(layout)
 
 	
 	layout:CreateHeader({val = 'Bar Scale:', x = 0, data = 'Text', type = 'FontString', setup = {nil, 'ARTWORK', 'FriendsFont_Large'}})

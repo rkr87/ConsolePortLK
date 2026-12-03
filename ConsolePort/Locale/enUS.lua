@@ -401,6 +401,17 @@ ACTIONBAR = {
 	CFG_VALID_ENTRIES 	= "Valid:\n%s",
 	CFG_COLOR_TOOLTIP 	= '|cFFFF0000%s|r |cFF00FF00%s|r |cFF0000FF%s|r |cFFFFFFFF%s|r\nLeft click: change color.\nRight click: reset color.',
 	-----------------------------------------------------------
+	-- Stance / form paging (ConsolePortBar settings panel)
+	CFG_STANCE_HEADER		= 'Stance / form paging:',
+	CFG_STANCE_AUTO		= 'Automatic',
+	CFG_STANCE_OFF			= 'Never page',
+	CFG_STANCE_CUSTOM		= 'Custom',
+	CFG_STANCE_DRIVER		= 'Driver:',
+	CFG_STANCE_INVALID		= 'Invalid driver (%s)',
+	CFG_STANCE_AUTO_TOOLTIP	= 'Page the action bar by the bonus bar the client reports while you are in a stance, form, stealth, shadowform or a vehicle. Stance and form bars 1-5 are shown as pages 7-11. This is the default behaviour.',
+	CFG_STANCE_OFF_TOOLTIP	= 'Never page on stances or forms: the buttons keep showing the current action bar page in every stance. Vehicle and temp shapeshift bars still page.',
+	CFG_STANCE_CUSTOM_TOOLTIP = 'Page the action bar by your own macro condition driver. The value of each condition is the action page to show (1-11), the last value is the default. Example: [stance:1] 1; [stance:2] 2; [stance:3] 3; 1',
+	CFG_STANCE_DRIVER_TOOLTIP = 'Macro condition driver used by the custom paging mode. The value of each condition is the action page to show (1-11), the trailing value is the default page.\n\nExamples:\n[stance:1] 1; [stance:2] 2; [stance:3] 3; 1\n[bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; 1\n[bonusbar:1] 7; [bar:2] 2; 1\n\nPress Enter to apply.',
 },
 HEADERS = {
 	CP_LEFT 			= 'Directional Pad',

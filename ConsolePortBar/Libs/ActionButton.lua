@@ -594,10 +594,22 @@ function Generic:UpdateAllStates()
 	end
 end
 
+-- The modifier states a button can be in. Anything else arriving in
+-- ButtonContentsChanged is an attribute-change notification (the
+-- OnAttributeChanged handler passes the attribute name), not button content.
+local KNOWN_BUTTON_STATES = { [''] = true, ['SHIFT-'] = true, ['CTRL-'] = true, ['CTRL-SHIFT-'] = true }
+
 function Generic:ButtonContentsChanged(state, kind, value)
 	state = tostring(state)
+	local current = tostring(self:GetAttribute("state"))
+	if state ~= current and not KNOWN_BUTTON_STATES[state] then return end
 	self.state_types[state] = kind or "empty"
 	self.state_actions[state] = value
+	-- Every attribute write on the button used to run UpdateAction as well, so a
+	-- single state update re-evaluated the button half a dozen times. The hidden
+	-- modifier states are cached above and drawn when they become active; only
+	-- the state the button is in right now decides what it shows.
+	if state ~= current then return end
 	self:UpdateAction(self)
 end
 
@@ -834,6 +846,9 @@ function InitializeEventHandler()
 	lib.eventFrame:SetScript("OnUpdate", OnUpdate)
 end
 
+-- deferred page reconcile timer, shared by OnEvent (arms it) and OnUpdate (runs it)
+local pageRefreshTimer
+
 function OnEvent(frame, event, arg1, ...)
 	if event == "PLAYER_REGEN_ENABLED" then
 		-- Reconcile satellite layering once protected frame changes are allowed.
@@ -853,8 +868,8 @@ function OnEvent(frame, event, arg1, ...)
 		or event == "UPDATE_SHAPESHIFT_FORM"
 		or event == "ACTIONBAR_PAGE_CHANGED"
 		or event == "UPDATE_BONUS_ACTIONBAR" then
-		ForAllButtons(Update)
 		if event == "PLAYER_ENTERING_WORLD" then
+			ForAllButtons(Update)
 			-- 3.3.5 can fire PLAYER_ENTERING_WORLD before the secure action/page
 			-- attributes and spell cooldown cache are fully settled. Prime the
 			-- registry once after login so the first Prowl cooldown is not lost.
@@ -867,9 +882,13 @@ function OnEvent(frame, event, arg1, ...)
 				ForAllButtons(Update)
 				for button in next, ButtonRegistry do UpdateCooldown(button) end
 			end)
-		elseif event == "ACTIONBAR_PAGE_CHANGED" or event == "UPDATE_BONUS_ACTIONBAR" then
-			pageRefreshTimer = 0.05
-		end 
+		else
+			-- A stance/form change fires all three of these events in the same frame, and
+			-- the secure page drivers have already refreshed every button's active state.
+			-- One deferred pass after the page has settled replaces three immediate full
+			-- Update passes plus a second delayed one (a visible hitch on a Steam Deck).
+			if not pageRefreshTimer then pageRefreshTimer = 0.05 end
+		end
 	elseif event == "ACTIONBAR_SHOWGRID" then
 		ShowGrid()
 	elseif event == "ACTIONBAR_HIDEGRID" then
@@ -937,7 +956,6 @@ end
 
 local flashTime = 0
 local rangeTimer = -1
-local pageRefreshTimer
 function OnUpdate(_, elapsed)
 	flashTime = flashTime - elapsed
 	rangeTimer = rangeTimer - elapsed
@@ -1526,11 +1544,23 @@ function UpdateCooldown(self)
 			-- v113: LT+RT is deliberately topmost. LT and RT remain above the
 			-- main button but below the combined satellite at their shared edges.
 			local frontLevel = baseLevel + (self.mod == 'CTRL-SHIFT-' and 3 or 0)
-			self:SetFrameStrata(primary:GetFrameStrata())
-			self:SetFrameLevel(frontLevel)
+			-- Frame strata/level changes re-sort the display list, and this runs for
+			-- every square modifier button on every cooldown refresh. Only touch the
+			-- frames when a value actually differs.
+			local strata = primary:GetFrameStrata()
+			if self:GetFrameStrata() ~= strata then
+				self:SetFrameStrata(strata)
+			end
+			if self:GetFrameLevel() ~= frontLevel then
+				self:SetFrameLevel(frontLevel)
+			end
 			if self.cooldown then
-				self.cooldown:SetFrameStrata(primary:GetFrameStrata())
-				self.cooldown:SetFrameLevel(frontLevel + 1)
+				if self.cooldown:GetFrameStrata() ~= strata then
+					self.cooldown:SetFrameStrata(strata)
+				end
+				if self.cooldown:GetFrameLevel() ~= frontLevel + 1 then
+					self.cooldown:SetFrameLevel(frontLevel + 1)
+				end
 			end
 		end
 		-- v114: restore Blizzard's radial swipe on an ACTIVE square satellite.
@@ -1540,13 +1570,18 @@ function UpdateCooldown(self)
 		if self.cooldown then
 			-- Triple modifier clusters are permanent square action buttons, not
 			-- Minimal popup satellites. Keep their native radial cooldown visible.
-			self.cooldown:SetAlpha((isTripleLayout and duration and duration > 1.5 and enable ~= 0) and 0.60
-				or (satelliteEligible and 0.60 or 0))
+			local swipeAlpha = (isTripleLayout and duration and duration > 1.5 and enable ~= 0) and 0.60
+				or (satelliteEligible and 0.60 or 0)
+			if self.cooldown:GetAlpha() ~= swipeAlpha then
+				self.cooldown:SetAlpha(swipeAlpha)
+			end
 		end
 	elseif self.isSquareMode and self.cooldown then
 		-- v138: match Default/SliceMask's 0.60 maximum swipe opacity on the
 		-- primary Minimal button as well as its modifier satellites.
-		self.cooldown:SetAlpha(0.60)
+		if self.cooldown:GetAlpha() ~= 0.60 then
+			self.cooldown:SetAlpha(0.60)
+		end
 	end
 
 	-- v59: CPCC registration is mode-authoritative. Square layouts render on

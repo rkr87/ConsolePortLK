@@ -133,7 +133,7 @@ do
 			end
 		end
 		stanceBar:HookScript('OnEvent', function(_, event)
-			if event == 'PLAYER_ENTERING_WORLD' or event == 'UPDATE_SHAPESHIFT_FORMS'
+			if event == 'PLAYER_ENTERING_WORLD' or event == 'UPDATE_SHAPESHIFT_FORM'
 				or event == 'PLAYER_REGEN_ENABLED' then
 				PositionClassBar()
 			end

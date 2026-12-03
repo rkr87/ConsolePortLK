@@ -340,13 +340,28 @@ end
 
 
 
+-- Only touch a slice texture when its alpha actually changes: this runs every
+-- frame for every sub-button on cooldown, and most slices are either fully
+-- covered or untouched for most of the cooldown.
+local function SetSliceAlpha(tex, alpha)
+    local current = tex._sliceAlpha
+    if current == nil or math.abs(current - alpha) > 0.004 then
+        tex._sliceAlpha = alpha
+        tex:SetAlpha(alpha)
+    end
+end
+
 function SliceMask:StartCooldown(button, start, duration)
     local container = button._sliceMaskContainer
     if not container then return end
 
     for _, tex in pairs(container._swipeTextures or {}) do
-        tex:SetTexture(0,0,0,1)
-        tex:SetBlendMode('BLEND')
+        if tex._swipeColor ~= true then
+            tex:SetTexture(0,0,0,1)
+            tex:SetBlendMode('BLEND')
+            tex._swipeColor = true
+        end
+        tex._sliceAlpha = nil
     end
 
     container._cooldownStart    = start
@@ -360,7 +375,7 @@ function SliceMask:StartCooldown(button, start, duration)
         if remaining <= 0 then
             self:SetScript('OnUpdate', nil)
             for _, tex in ipairs(self._swipeTextures or {}) do
-                tex:SetAlpha(0)
+                SetSliceAlpha(tex, 0)
             end
             
             local parentname = button:GetName() .. 'RCooldown'
@@ -382,11 +397,11 @@ function SliceMask:StartCooldown(button, start, duration)
             local sliceStart = (si - 1) * sliceSize
             local sliceEnd   = si       * sliceSize
             if coveredPx >= sliceEnd then
-                tex:SetAlpha(0.6)
+                SetSliceAlpha(tex, 0.6)
             elseif coveredPx <= sliceStart then
-                tex:SetAlpha(0)
+                SetSliceAlpha(tex, 0)
             else
-                tex:SetAlpha(0.6 * ((coveredPx - sliceStart) / sliceSize))
+                SetSliceAlpha(tex, 0.6 * ((coveredPx - sliceStart) / sliceSize))
             end
         end
     end)
@@ -399,6 +414,7 @@ function SliceMask:StopCooldown(button)
     container._cooldownStart    = nil
     container._cooldownDuration = nil
     for _, tex in pairs(self._swipeTextures or {}) do
+        tex._sliceAlpha = nil
         tex:SetAlpha(0)
     end
 end
@@ -435,6 +451,11 @@ function SliceMask:UpdateTexture(button)
     if not container then return end
     local texture = button.icon and button.icon:GetTexture()
     if not texture then return end
+    -- This is hooked into every UpdateAction call of the sub-buttons, which the
+    -- action bar runs several times per button on every modifier press and page
+    -- change. Skip the sixteen SetTexture calls when the icon has not changed.
+    if container._texture == texture then return end
+    container._texture = texture
     for _, tex in pairs(container._sliceTextures) do
         if tex then tex:SetTexture(texture) end
     end

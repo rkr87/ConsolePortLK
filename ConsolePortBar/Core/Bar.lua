@@ -35,19 +35,22 @@ Bar:Execute([[
 	cursor = self:GetFrameRef('Cursor')
 	mouse = self:GetFrameRef('Mouse')
 	self:SetAttribute('state', '')
+	lastPushedPage = nil -- last action page pushed to the buttons, used to skip redundant pushes
 
 	UpdateTripleScale = [=[
         local state = ...
         local myMod = self:GetAttribute("modifier") or ""
         -- Retrieve the custom base scale (default to 1.0 if not set)
         local base = self:GetAttribute("baseScale") or 1.0
+        local target = base
 
         if (state == myMod or (state == 'CTRL-SHIFT-' and myMod == '')) and not self:GetAttribute("static") then 
             -- Active cluster: 105% of its base size.
-            self:SetScale(base * 1.05)
-        else 
-            -- Inactive cluster: its natural base size
-            self:SetScale(base)
+            target = base * 1.05
+        end
+        -- only rescale when the size actually changes: SetScale walks the entire frame hierarchy
+        if self:GetScale() ~= target then
+            self:SetScale(target)
         end
     ]=]
 ]])
@@ -138,7 +141,7 @@ function Bar:PrimeCurrentActionPage()
 		self:SetAttribute('state', held)
 		control:ChildUpdate('state', held)
 	]])
-	self:RefreshModifierCooldowns()
+	self:RefreshModifierCooldowns(true)
 end
 
 function Bar:ReconcileFormMenuState()
@@ -160,16 +163,23 @@ function Bar:ReconcileFormMenuState()
             control:CallMethod('UpdateDividerFocus', held)
         end
     ]])
-    self:RefreshModifierCooldowns()
+    self:RefreshModifierCooldowns(true)
 end
 
-function Bar:RefreshModifierCooldowns()
+function Bar:RefreshModifierCooldowns(afterPageChange)
 	if ab.libs.acb and ab.libs.acb.RefreshCooldowns then
 		ab.libs.acb:RefreshCooldowns()
 		-- WotLK can publish the new action/page identity one frame after the
 		-- secure state transition. Reconcile once more after that propagation
-		-- so first-use cooldowns behave like subsequent uses.
+		-- so first-use cooldowns behave like subsequent uses. Only page
+		-- transitions need this (a modifier press shows already cached slots),
+		-- and at most one reconcile is ever pending: this runs on every
+		-- modifier press and every page driver, and two full passes over the
+		-- button registry per key press were a visible hitch on a Steam Deck.
+		if not afterPageChange or self.cooldownReconcilePending then return end
+		self.cooldownReconcilePending = true
 		CPAPI.TimerAfter(0.05, function()
+			self.cooldownReconcilePending = nil
 			if ab.libs.acb and ab.libs.acb.RefreshCooldowns then
 				ab.libs.acb:RefreshCooldowns()
 			end
@@ -232,6 +242,9 @@ end
 
 function Bar:PLAYER_REGEN_ENABLED()
 	self:FadeOut(self:GetAlpha())
+	if self.stancePagingDirty then
+		self:ApplyStancePaging()
+	end
 end
 
 function Bar:PLAYER_REGEN_DISABLED()
@@ -239,7 +252,53 @@ function Bar:PLAYER_REGEN_DISABLED()
 end
 
 function Bar:UPDATE_BONUS_ACTIONBAR()
-	WrapperLib:UpdateAllBindings()
+	-- This used to run WrapperLib:UpdateAllBindings(), a full rebinding pass over every
+	-- wrapper and button (three secure snippet runs and a handful of attribute writes per
+	-- button), on every bonus bar change. The bindings do not depend on the bonus bar
+	-- (ConsolePort:GetActionID), the page state drivers already push the new page to
+	-- every button, and in combat the pass was skipped entirely anyway, so all it did was
+	-- cause a visible frame hitch on low end hardware (Steam Deck) whenever the player
+	-- changed stance. Keep a deduplicated page refresh as a safety net for clients where
+	-- the state drivers do not fire.
+	if not InCombatLockdown() then
+		self:Execute('control:RunAttribute("UpdateActionBar")')
+	end
+end
+
+---------------------------------------------------------------
+-- Stance / form paging
+---------------------------------------------------------------
+function Bar:ApplyStancePaging()
+	-- Registers the page state driver and the pager for the stance paging mode
+	-- configured in the action bar settings (see ConsolePort:GetStancePagingSetup),
+	-- then makes sure the buttons show the page that resolves to.
+	if InCombatLockdown() then
+		self.stancePagingDirty = true -- drivers are protected, apply when combat ends
+		self:RegisterEvent('PLAYER_REGEN_ENABLED')
+		return
+	end
+	self.stancePagingDirty = nil
+	local mode, driver = ConsolePort:GetStancePagingSetup()
+	local pageDriver = (mode == 'custom' and driver) or ConsolePort:GetDefaultActionPageDriver()
+	if pageDriver ~= self.stancePageDriver then
+		self.stancePageDriver = pageDriver
+		RegisterStateDriver(self, 'page', pageDriver)
+		-- keep the pager (mouse/cursor headers) on the same page rules
+		ConsolePort:LoadActionPager(pageDriver, db('pageresponse'))
+	end
+	if mode ~= self.stancePagingMode then
+		self.stancePagingMode = mode
+		self:SetAttribute('stancePaging', mode)
+	end
+	-- buttons created since the last push start out on page 1, so force a push
+	self:Execute('lastPushedPage = nil')
+	self:PushActionPage()
+end
+
+function Bar:PushActionPage()
+	if InCombatLockdown() then return end
+	local page = tonumber(ConsolePort:GetActionPage()) or 1
+	self:Execute(format('control:RunAttribute("_onstate-page", %d)', page))
 end
 
 function Bar:LoadReticleSpells()
@@ -629,6 +688,8 @@ function Bar:OnLoad(cfg, benign)
     self:SetSize(width, BAR_FIXED_HEIGHT)
 
     self:SetupShoulderButtons()
+    -- all buttons exist now: register the stance paging rules and push the current page
+    self:ApplyStancePaging()
 end
 
 function Bar:UpdateDividerFocus(newstate)
@@ -767,7 +828,7 @@ for name, script in pairs({
 		-- Satellite cooldown visibility depends on which modifier layer is
 		-- currently displayed. Re-evaluate immediately on press/release instead
 		-- of waiting for the next spell/action cooldown event.
-		control:CallMethod('RefreshModifierCooldowns')
+		control:CallMethod('RefreshModifierCooldowns', false)
 
 		if(self:GetAttribute('isTriple')) then 
 			-- Modifier buttons visual scale update
@@ -788,34 +849,57 @@ for name, script in pairs({
 	['_onstate-override_hidden'] = [[  
 		control:RunAttribute('UpdateActionBar') 
 	]],
+	-- the page, override and override_hidden drivers all fire on a bonus bar (stance/form)
+	-- change. They only trigger the shared UpdateActionBar below, which resolves the page
+	-- once and skips redundant pushes.
 	['_onstate-page'] = [[
+		-- fired by the state driver (value in newstate) or run manually with the page as argument
+		local value = ...
+		local before = lastPushedPage
+		control:RunAttribute('UpdateActionBar', value ~= nil and value or newstate)
+		if lastPushedPage == before then return end -- page did not change, nothing to reconcile
 		-- A stance/stealth page change must not visually drop an actively-held
 		-- LT/RT modifier layer. Update the underlying action page, then explicitly
 		-- re-assert the secure modifier state for the children.
-		control:RunAttribute('UpdateActionBar')
 		local held = self:GetAttribute('state-modifier') or self:GetAttribute('state') or ''
 		self:SetAttribute('state', held)
 		control:ChildUpdate('state', held)
-		control:CallMethod('RefreshModifierCooldowns')
+		control:CallMethod('RefreshModifierCooldowns', true)
 	]],
 	['UpdateActionBar'] = [[
-		-- Keep ConsolePortBar's secure page in parity with ConsolePort's main
-		-- pager. 3.3.5 vehicle/override/temp-shapeshift bars can otherwise leave
-		-- the children on a stale page after the temporary bar disappears.
-		if HasVehicleActionBar and HasVehicleActionBar() then
-			newstate = GetVehicleBarIndex()
-		elseif HasOverrideActionBar and HasOverrideActionBar() then
-			if GetOverrideBarIndex then newstate = GetOverrideBarIndex() end
-		elseif HasTempShapeshiftActionBar and HasTempShapeshiftActionBar() then
-			newstate = GetTempShapeshiftBarIndex()
-		elseif GetBonusBarOffset() > 0 then
-			newstate = GetBonusBarOffset()+6
+		-- mode: 'auto' pages by the bonus bar the client reports (stances, forms, vehicles),
+		--       'off' ignores stances/forms (vehicles still page),
+		--       'custom' uses a user supplied page driver whose value is the page.
+		local mode = self:GetAttribute('stancePaging') or 'auto'
+		local driverState = ...
+		local page
+		if mode == 'custom' then
+			page = tonumber(driverState)
+			if not page then return end -- not invoked by the page driver, nothing to resolve
 		else
-			newstate = GetActionBarPage()
+			-- Keep ConsolePortBar's secure page in parity with ConsolePort's main
+			-- pager. 3.3.5 vehicle/override/temp-shapeshift bars can otherwise leave
+			-- the children on a stale page after the temporary bar disappears.
+			if HasVehicleActionBar and HasVehicleActionBar() then
+				page = GetVehicleBarIndex()
+			elseif HasOverrideActionBar and HasOverrideActionBar() then
+				if GetOverrideBarIndex then page = GetOverrideBarIndex() end
+			elseif HasTempShapeshiftActionBar and HasTempShapeshiftActionBar() then
+				page = GetTempShapeshiftBarIndex()
+			else
+				local bonus = GetBonusBarOffset()
+				if bonus > 0 and (mode ~= 'off' or bonus == 5) then
+					page = bonus + 6
+				else
+					page = GetActionBarPage()
+				end
+			end
+			if not page then page = GetActionBarPage() end
 		end
-		if not newstate then newstate = GetActionBarPage() end
-		self:SetAttribute('actionpage', newstate)
-		control:ChildUpdate('actionpage', newstate)
+		if page == lastPushedPage then return end
+		lastPushedPage = page
+		self:SetAttribute('actionpage', page)
+		control:ChildUpdate('actionpage', page)
 	]],
 	['GetReticleMacro'] = [[
 		if disableCastOnRelease then return end
@@ -866,6 +950,7 @@ Bar.Elements = {}
 Bar.isForbidden = true 
 
 RegisterStateDriver(Bar, 'page', state)
+Bar.stancePageDriver = state
 
 local ov_driver = {}
 table.insert(ov_driver, "[bonusbar:5]11") 

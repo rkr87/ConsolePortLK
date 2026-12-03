@@ -220,7 +220,118 @@ local DefaultBar = MainMenuBarArtFrame
 ---------------------------------------------------------------
 -- Functions for grabbing action button data
 ---------------------------------------------------------------
-function ConsolePort:GetActionPageDriver()
+---------------------------------------------------------------
+-- Stance / form paging configuration
+---------------------------------------------------------------
+-- By default the action bar pages by the bonus bar the client reports
+-- (stances, forms, stealth, shadowform, vehicles ...): bonus bars 1-5
+-- map onto action pages 7-11. The user can change this in the action
+-- bar settings (ConsolePortBarSetup, per character):
+--   stancePaging = 'auto'    page by bonus bar (default)
+--   stancePaging = 'off'     never page on stances/forms (vehicles still page)
+--   stancePaging = 'custom'  page by the macro condition driver in stanceDriver,
+--                            whose values are page numbers, e.g.
+--                            '[stance:1] 1; [stance:2] 2; [stance:3] 3; 1'
+local BONUS_PAGE_OFFSET = NUM_ACTIONBAR_PAGES or 6 -- bonus bar 1 == action page 7
+local VEHICLE_BONUS_BAR = 5 -- the vehicle / temp shapeshift bar is reported as bonus bar 5
+local STANCE_PAGE_MAX = 11 -- pages 7-11 are the bonus bars on 3.3.5a
+
+-- macro conditions the client understands, used to validate custom drivers
+local STANCE_DRIVER_CONDITIONS = {
+    stance = true, form = true, bonusbar = true, bar = true, vehicleui = true,
+    mod = true, combat = true, pet = true, stealth = true, mounted = true,
+    swimming = true, flying = true, indoors = true, outdoors = true,
+    exists = true, help = true, harm = true, dead = true, group = true,
+    party = true, raid = true, target = true,
+}
+
+local function trim(str)
+    return (str:gsub('^%s+', ''):gsub('%s+$', ''))
+end
+
+local function IsValidConditionToken(token)
+    token = trim(token)
+    if token == '' then return false end
+    local name = token:match('^(%a[%w]*)[:=][%w]+$') or token:match('^(%a[%w]*)$')
+    if name and STANCE_DRIVER_CONDITIONS[name] then return true end
+    -- negated form, e.g. [nocombat], [nostance:1], [nobonusbar:5]
+    name = token:match('^no(%a[%w]*)[:=][%w]+$') or token:match('^no(%a[%w]*)$')
+    return (name and STANCE_DRIVER_CONDITIONS[name]) and true or false
+end
+
+function ConsolePort:ValidateStanceDriver(driver)
+    -- Checks a user supplied macro condition driver and returns it in a
+    -- normalized form ('[condition] page; ... default') when every chunk
+    -- uses known conditions and whole page numbers. Otherwise returns nil
+    -- plus a reason: EMPTY, CONDITION, VALUE or SYNTAX.
+    if type(driver) ~= 'string' then return nil, 'EMPTY' end
+    driver = trim(driver)
+    if driver == '' then return nil, 'EMPTY' end
+
+    local chunks, tail = {}, driver
+    while true do
+        local cond, value, rest = tail:match('^%s*%[([^%]]+)%]%s*([^;]-)%s*;%s*(.*)$')
+        if not cond then break end
+        for token in cond:gmatch('[^,]+') do
+            if not IsValidConditionToken(token) then return nil, 'CONDITION' end
+        end
+        local page = tonumber(value)
+        if not page or page % 1 ~= 0 or page < 1 or page > STANCE_PAGE_MAX then
+            return nil, 'VALUE'
+        end
+        chunks[#chunks + 1] = format('[%s] %d; ', trim(cond), page)
+        tail = rest
+    end
+
+    -- whatever is left has to be the unconditional default page
+    local default = tonumber(tail)
+    if not default or default % 1 ~= 0 or default < 1 or default > STANCE_PAGE_MAX then
+        return nil, 'VALUE'
+    end
+    if #chunks == 0 then return nil, 'EMPTY' end
+
+    local normalized = table.concat(chunks) .. default
+    -- let the client have a look at it as a last sanity check
+    if not pcall(SecureCmdOptionParse, normalized) then return nil, 'SYNTAX' end
+    return normalized
+end
+
+function ConsolePort:GetStancePagingSetup()
+    -- Returns the paging mode ('auto', 'off' or 'custom') and, in custom
+    -- mode, the validated driver string. Falls back to 'auto' on bad input.
+    -- The last validated driver is cached, this is consulted on every page lookup.
+    local cache = self.stanceDriverCache
+    local function validated(raw)
+        if type(raw) ~= 'string' then return nil end
+        if cache and cache.raw == raw then return cache.valid end
+        local valid = self:ValidateStanceDriver(raw)
+        self.stanceDriverCache = { raw = raw, valid = valid }
+        return valid
+    end
+    local mode, driver = 'auto', nil
+    local cfg = _G.ConsolePortBarSetup
+    if type(cfg) == 'table' then
+        local setting = cfg.stancePaging
+        if setting == false or setting == 'off' then
+            mode = 'off'
+        elseif setting == 'custom' then
+            local valid = validated(cfg.stanceDriver)
+            if valid then mode, driver = 'custom', valid end
+        end
+    end
+    if mode == 'auto' then
+        -- legacy (undocumented) custom driver stored in the account settings
+        local valid = validated(db('pagedriver'))
+        if valid then mode, driver = 'custom', valid end
+    end
+    return mode, driver
+end
+
+function ConsolePort:IsStancePagingEnabled()
+    return self:GetStancePagingSetup() ~= 'off'
+end
+
+function ConsolePort:GetDefaultActionPageDriver()
     -- generate a macro condition with generic values to ensure any change pushes an update.
     -- the actual bar ID check is done in the pager (Drivers\Pager) instead.
     -- this method seems to work regardless of API changes that cause
@@ -237,11 +348,30 @@ function ConsolePort:GetActionPageDriver()
     }) do  driver = driver .. conditionFormat:format(macroCondition, i) count = i end
     driver = driver .. (count + 1) -- append the list for the default bar (1) when none of the conditions apply.
     ----------------------------------
-    return driver, self:GetActionPage()
+    return driver
+end
+
+function ConsolePort:GetActionPageDriver()
+    local mode, driver = self:GetStancePagingSetup()
+    -- custom drivers carry the real page numbers, so their value is used
+    -- directly instead of the generic condition list above.
+    if mode == 'custom' then
+        return driver, self:GetActionPage()
+    end
+    return self:GetDefaultActionPageDriver(), self:GetActionPage()
 end
 
 function ConsolePort:GetActionPageResponse()
-    return ([[
+    -- secure snippet resolving the page for the pager. In custom mode the
+    -- driver value already is the page; otherwise it is computed from the API.
+    local mode = self:GetStancePagingSetup()
+    local resolve
+    if mode == 'custom' then
+        resolve = 'newstate = tonumber(newstate)'
+    else
+        -- with stance paging off only the vehicle / temp shapeshift bar (bonus bar 5) still pages
+        local bonusCondition = (mode == 'off') and format('GetBonusBarOffset() == %d', VEHICLE_BONUS_BAR) or 'GetBonusBarOffset() > 0'
+        resolve = ([[
         if HasVehicleActionBar and HasVehicleActionBar() then
             newstate = GetVehicleBarIndex()
         elseif HasOverrideActionBar and HasOverrideActionBar() then
@@ -250,36 +380,43 @@ function ConsolePort:GetActionPageResponse()
             end
         elseif HasTempShapeshiftActionBar and HasTempShapeshiftActionBar() then
             newstate = GetTempShapeshiftBarIndex()
-        elseif GetBonusBarOffset() > 0 then
-            newstate = GetBonusBarOffset() + %s
+        elseif %s then
+            newstate = GetBonusBarOffset() + %d
         else
             newstate = GetActionBarPage()
-        end
+        end]]):format(bonusCondition, BONUS_PAGE_OFFSET)
+    end
+    return ([[
+        %s
         for header in pairs(headers) do
             header:SetAttribute('actionpage', newstate)
             if header:GetAttribute('pageupdate') then
                 control:RunFor(header, header:GetAttribute('pageupdate'), newstate)
             end
         end
-    ]]):format(NUM_ACTIONBAR_PAGES)
+    ]]):format(resolve)
 end
 
 function ConsolePort:GetActionPage()
+    local mode, driver = self:GetStancePagingSetup()
     local newstate
-    if db('pagedriver') then
-        newstate = SecureCmdOptionParse(db('pagedriver'))
-    elseif HasVehicleActionBar and HasVehicleActionBar() then
-        newstate = GetVehicleBarIndex()
-    elseif HasOverrideActionBar and HasOverrideActionBar() then
-        if GetOverrideBarIndex then
-            newstate = GetOverrideBarIndex()
+    if mode == 'custom' then
+        newstate = tonumber(SecureCmdOptionParse(driver))
+    end
+    if not newstate then
+        if HasVehicleActionBar and HasVehicleActionBar() then
+            newstate = GetVehicleBarIndex()
+        elseif HasOverrideActionBar and HasOverrideActionBar() then
+            if GetOverrideBarIndex then
+                newstate = GetOverrideBarIndex()
+            end
+        elseif HasTempShapeshiftActionBar and HasTempShapeshiftActionBar() then
+            newstate = GetTempShapeshiftBarIndex()
+        elseif GetBonusBarOffset() > 0 and (mode ~= 'off' or GetBonusBarOffset() == VEHICLE_BONUS_BAR) then
+            newstate = GetBonusBarOffset() + BONUS_PAGE_OFFSET
+        else
+            newstate = GetActionBarPage()
         end
-    elseif HasTempShapeshiftActionBar and HasTempShapeshiftActionBar() then
-        newstate = GetTempShapeshiftBarIndex()
-    elseif GetBonusBarOffset() > 0 then
-        newstate = GetBonusBarOffset() + NUM_ACTIONBAR_PAGES
-    else
-        newstate = GetActionBarPage()
     end
     return newstate
 end
