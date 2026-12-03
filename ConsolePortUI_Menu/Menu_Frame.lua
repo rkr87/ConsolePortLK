@@ -148,11 +148,8 @@ local Menu =  UI:CreateFrame('Frame', an, IsCustomClient and EscapeMenu or GameM
 						self:RegisterEvent('PLAYER_LEVEL_UP')
 						self:RegisterEvent('UPDATE_BINDINGS')
 						self:RegisterEvent('PLAYER_TALENT_UPDATE')
-						self:RegisterEvent('PLAYER_SPECIALIZATION_CHANGED')
-						self:RegisterEvent('HONOR_LEVEL_UPDATE')
-						self:RegisterEvent('HONOR_PRESTIGE_UPDATE')
-						self:RegisterEvent('PLAYER_PVP_TALENT_UPDATE')
-						self:RegisterEvent('PLAYER_CHARACTER_UPGRADE_TALENT_COUNT_CHANGED') 
+						self:RegisterEvent('ACTIVE_TALENT_GROUP_CHANGED')
+						self:RegisterEvent('CHARACTER_POINTS_CHANGED')
 					end,
 					OnEvent = function(self, event, ...)
 						self.tooltipText = nil
@@ -165,7 +162,7 @@ local Menu =  UI:CreateFrame('Frame', an, IsCustomClient and EscapeMenu or GameM
 								self.tooltipText = TALENT_MICRO_BUTTON_TALENT_TUTORIAL
 								self:SetPulse(true)
 							end
-						elseif ( event == 'PLAYER_SPECIALIZATION_CHANGED' ) then
+						elseif ( event == 'ACTIVE_TALENT_GROUP_CHANGED' or event == 'CHARACTER_POINTS_CHANGED' ) then
 							self:EvaluateAlertVisibility()
 						elseif ( event == 'PLAYER_TALENT_UPDATE' or event == 'NEUTRAL_FACTION_SELECT_RESULT' or
 							event == 'HONOR_LEVEL_UPDATE' or event == 'HONOR_PRESTIGE_UPDATE' or event == 'PLAYER_PVP_TALENT_UPDATE' ) then
@@ -515,7 +512,9 @@ local Menu =  UI:CreateFrame('Frame', an, IsCustomClient and EscapeMenu or GameM
 							self:SetText(IsPartyLFG() and INSTANCE_PARTY_LEAVE or PARTY_LEAVE)
 						end,
 						OnClick = function(self)
-							if IsPartyLFG() or IsInLFGDungeon() then
+							-- 3.3.5 uses LeaveParty for dungeon-finder groups too;
+							-- retain the confirmation helper only on clients that provide it.
+							if (IsPartyLFG() or IsInLFGDungeon()) and type(ConfirmOrLeaveLFGParty) == 'function' then
 								ConfirmOrLeaveLFGParty()
 							else
 								LeaveParty()
@@ -637,12 +636,29 @@ local Menu =  UI:CreateFrame('Frame', an, IsCustomClient and EscapeMenu or GameM
 					Img 	= ICON:format('inv_misc_wrench_01'),
 					OnLoadHook = function(self) SetPortraitToTexture(self.Icon, ICON:format('inv_misc_wrench_01')) end,
 				},
+                ConsolePort = {
+                    Type    = 'Button',
+                    Setup   = baseTemplates,
+                    Mixin   = Button,
+                    ID      = 9,
+                    Point   = {'TOP', 'parent.AddOns', 'BOTTOM', 0, 0},
+                    Desc    = 'ConsolePort',
+                    Attrib  = {hidemenu = true},
+                    Img     = [[Interface\AddOns\ConsolePort\Textures\Logos\CP.blp]],
+                    OnClick = function(self)
+                        if ConsolePortOldConfig then
+                            -- Let OpenCategory own both navigation and showing the window.
+                            -- Calling Show() first defeats exact reopen-state restoration.
+                            ConsolePortOldConfig:OpenCategory('Controls')
+                        end
+                    end,
+                },
 				Macros  = {
 					Type 	= 'Button',
 					Setup 	= baseTemplates,
 					Mixin 	= Button,
-					ID 		= 9,
-					Point 	= {'TOP', 'parent.AddOns', 'BOTTOM', 0, -16},
+					ID 		= 10,
+					Point 	= {'TOP', 'parent.ConsolePort', 'BOTTOM', 0, -16},
 					Desc	= MACROS, 
 					RefTo 	= IsCustomClient and EscapeMenuButton11 or GameMenuButtonMacros,
 					Img 	= ICON:format('trade_engineering'),
@@ -652,7 +668,7 @@ local Menu =  UI:CreateFrame('Frame', an, IsCustomClient and EscapeMenu or GameM
 					Type 	= 'Button',
 					Setup 	= baseTemplates,
 					Mixin 	= Button,
-					ID 		= 10,
+					ID 		= 11,
 					Point 	= {'TOP', 'parent.Macros', 'BOTTOM', 0, 0},
 					Desc	= KEY_BINDINGS, 
 					RefTo 	= IsCustomClient and EscapeMenuButton9 or GameMenuButtonKeybindings,
@@ -662,7 +678,7 @@ local Menu =  UI:CreateFrame('Frame', an, IsCustomClient and EscapeMenu or GameM
 					Type 	= 'Button',
 					Setup 	= baseTemplates,
 					Mixin 	= Button,
-					ID 		= 11,
+					ID 		= 12,
 					Point 	= {'TOP', 'parent.KeyBindings', 'BOTTOM', 0, 0},
 					Desc	= HELP_LABEL, 
 					RefTo 	= GameMenuButtonHelp and GameMenuButtonHelp or HelpMicroButton,
