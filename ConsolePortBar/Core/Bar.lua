@@ -298,7 +298,9 @@ end
 function Bar:PushActionPage()
 	if InCombatLockdown() then return end
 	local page = tonumber(ConsolePort:GetActionPage()) or 1
-	self:Execute(format('control:RunAttribute("_onstate-page", %d)', page))
+	-- frame:Execute bodies are compiled as (self) only, so the page is inlined here and
+	-- handed to PushPage, which control:RunAttribute compiles as (self, ...).
+	self:Execute(format('control:RunAttribute("PushPage", %s)', math.floor(page)))
 end
 
 function Bar:LoadReticleSpells()
@@ -672,7 +674,7 @@ function Bar:OnLoad(cfg, benign)
         self:Execute(format([[
             disableCastOnRelease = self:GetAttribute('disableCastOnRelease')
             control:ChildUpdate('state', '')
-            control:RunAttribute('_onstate-page', '%s')
+            control:RunAttribute('PushPage', %s)
         ]], now or 1))
     end
 
@@ -852,15 +854,30 @@ for name, script in pairs({
 	-- the page, override and override_hidden drivers all fire on a bonus bar (stance/form)
 	-- change. They only trigger the shared UpdateActionBar below, which resolves the page
 	-- once and skips redundant pushes.
+	-- The client compiles _onstate-* handlers with the fixed signature
+	-- (self, stateid, newstate) -- '...' is a syntax error there (it aborts the whole
+	-- file at RegisterStateDriver) -- while snippets run through control:RunAttribute
+	-- are compiled as (self, ...). Manual pushes therefore go through PushPage.
 	['_onstate-page'] = [[
-		-- fired by the state driver (value in newstate) or run manually with the page as argument
-		local value = ...
+		-- fired by the page state driver; its value arrives as newstate (the generic
+		-- condition index in auto/off mode, the page itself in custom mode)
 		local before = lastPushedPage
-		control:RunAttribute('UpdateActionBar', value ~= nil and value or newstate)
+		control:RunAttribute('UpdateActionBar', newstate)
 		if lastPushedPage == before then return end -- page did not change, nothing to reconcile
-		-- A stance/stealth page change must not visually drop an actively-held
-		-- LT/RT modifier layer. Update the underlying action page, then explicitly
-		-- re-assert the secure modifier state for the children.
+		control:RunAttribute('ReconcilePageState')
+	]],
+	-- manual push (Bar:PushActionPage, OnLoad): the resolved page is the first argument
+	['PushPage'] = [[
+		local page = ...
+		local before = lastPushedPage
+		control:RunAttribute('UpdateActionBar', page)
+		if lastPushedPage == before then return end
+		control:RunAttribute('ReconcilePageState')
+	]],
+	-- A stance/stealth page change must not visually drop an actively-held LT/RT modifier
+	-- layer: re-assert the secure modifier state for the children, then refresh the
+	-- cooldowns once (satellites depend on the page that is displayed now).
+	['ReconcilePageState'] = [[
 		local held = self:GetAttribute('state-modifier') or self:GetAttribute('state') or ''
 		self:SetAttribute('state', held)
 		control:ChildUpdate('state', held)

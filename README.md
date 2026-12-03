@@ -9,7 +9,7 @@ It exists for one reason: **on a Steam Deck, Enhanced 1.0.8 produced a visible f
 | | |
 | --- | --- |
 | Base | SuttonX/ConsolePortLK-Enhanced `master` at `b28decb` (release 1.0.8) |
-| Patch | Branch `perf/stance-modifier-paging`, commit `4fec7e2` (one commit on top of 1.0.8) |
+| Patch | Branch `perf/stance-modifier-paging`, three commits on top of 1.0.8 (code, this README, and the `_onstate-page` fix for the 3.3.5a secure-snippet signature) |
 | Addon version in the `.toc` files | 1.0.8 — left as is so Enhanced's saved-settings migrations treat this build as 1.0.8 |
 | Install archive | `ConsolePortLK-Enhanced-1.0.8-stance-paging-perf.zip` (the eight addon folders + this file + license at the root) |
 
@@ -95,11 +95,11 @@ Checked outside the game client (there is no WoW client in the build environment
 
 - all 126 Lua files compile under Lua 5.1;
 - the fork's own `tests/audit-compat.py` passes;
-- snippet tests for the reworked secure code paths (`UpdateActionBar`, `_onstate-page`, the override drivers, `_onstate-modifier`, `UpdateTripleScale`, `ButtonContentsChanged`) pass in a simulated restricted environment, including the auto/off/custom modes, held-modifier re-assertion, vehicle bars and manual pushes;
+- snippet tests for the reworked secure code paths (`UpdateActionBar`, `_onstate-page`, `PushPage`, `ReconcilePageState`, the override drivers, `_onstate-modifier`, `UpdateTripleScale`, `ButtonContentsChanged`) pass in a simulated restricted environment, including the auto/off/custom modes, held-modifier re-assertion, vehicle bars and manual pushes. Every snippet is compiled under the exact signature the 3.3.5a client uses for its invocation path (`_onstate-*` → `(self, stateid, newstate)`, `control:RunAttribute` → `(self, ...)`, `frame:Execute` → `(self)`), with the client's `function`-keyword and brace checks;
 - the SliceMask rewrite produces identical slice output with far fewer API calls;
 - the driver validator accepts the examples above and rejects unknown conditions, non-integer and out-of-range pages, and malformed syntax.
 
-**Not yet verified in game.** Things worth watching when you test: icons, cooldown text/swipes and satellites after stance dancing, stealth and druid form changes; satellites appearing/disappearing on Shift/Ctrl press and release without a hitch; Triple-layout wing scaling on modifier press; the three paging modes and a custom driver.
+**Not yet verified in game.** An earlier build of this patch failed to load on the 3.3.5a client with `cannot use '...' outside a vararg function` from `Bar.lua` (the `_onstate-page` snippet used `...`; see the table above). That is fixed in this build — the file compiles under the client's signatures — but the fix itself has not yet been confirmed in game. Things worth watching when you test: that the bar loads without Lua errors and the paging options appear under `/cp actionbar`; icons, cooldown text/swipes and satellites after stance dancing, stealth and druid form changes; satellites appearing/disappearing on Shift/Ctrl press and release without a hitch; Triple-layout wing scaling on modifier press; the three paging modes and a custom driver.
 
 ## Reporting issues
 
@@ -109,7 +109,7 @@ Please do not report problems with this build to SuttonX unless you can reproduc
 
 | File | Change |
 | --- | --- |
-| `ConsolePortBar/Core/Bar.lua` | Deduplicated page push, `UpdateActionBar` with paging modes, `_onstate-page` reconcile on real change only, `RefreshModifierCooldowns(afterPageChange)`, `UpdateTripleScale` scale guard, `UPDATE_BONUS_ACTIONBAR` without full rebind, `ApplyStancePaging` / `PushActionPage` |
+| `ConsolePortBar/Core/Bar.lua` | Deduplicated page push, `UpdateActionBar` with paging modes, `_onstate-page` reconcile on real change only, `RefreshModifierCooldowns(afterPageChange)`, `UpdateTripleScale` scale guard, `UPDATE_BONUS_ACTIONBAR` without full rebind, `ApplyStancePaging` / `PushActionPage`. The `_onstate-page` handler only uses `newstate` and delegates to the `PushPage` / `ReconcilePageState` snippets: the 3.3.5a client compiles `_onstate-*` handlers as `(self, stateid, newstate)`, so `...` there is a load-time syntax error that aborts the whole file. |
 | `ConsolePortBar/Libs/ActionButton.lua` | `ButtonContentsChanged` filter and hidden-state caching, single deferred page refresh timer (now declared before use), guarded frame strata/level/alpha writes in `UpdateCooldown` |
 | `ConsolePortBar/Core/SliceMask.lua` | Cached slice alpha, one-time slice colour setup, `UpdateTexture` texture cache |
 | `ConsolePortBar/Core/Config.lua` | *Stance / form paging* settings module in the action bar panel |
